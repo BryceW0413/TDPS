@@ -1,0 +1,8 @@
+{
+  "name": "motor_iic",
+  "version": "1.0.0",
+  "description": "I2C motor board driver used by the TDPS car firmware.",
+  "frameworks": "arduino",
+  "platforms": "ststm32"
+}
+
