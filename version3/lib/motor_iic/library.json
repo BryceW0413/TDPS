@@ -1,0 +1,7 @@
+{
+  "name": "motor_iic",
+  "version": "3.0.0",
+  "description": "I2C motor board driver used by the clean EightWayTrack line-following firmware.",
+  "frameworks": "arduino",
+  "platforms": "ststm32"
+}

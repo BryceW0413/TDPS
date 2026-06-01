@@ -1,141 +1,191 @@
 #include "bsp_motor_iic.hpp"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 uint8_t Motor_model_ADDR = 0x26;
 int32_t Encoder_Offset[4] = {0, 0, 0, 0};
 int32_t Encoder_Now[4] = {0, 0, 0, 0};
+float Motor_Speed_Now[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
-static void i2cWrite(uint8_t devAddr, uint8_t regAddr, uint8_t length, const uint8_t *data) {
-  Wire.beginTransmission(devAddr);
-  Wire.write(regAddr);
-  for (uint8_t i = 0; i < length; i++) {
-    Wire.write(data[i]);
+HardwareSerial MotorSerial(MOTOR_UART_RX_PIN, MOTOR_UART_TX_PIN);
+
+static char rxFrame[96];
+static uint8_t rxLen = 0;
+static bool rxActive = false;
+
+static void Send_Motor_Frame(const char *frame) {
+  if (frame == nullptr) {
+    return;
   }
-  Wire.endTransmission();
+  MotorSerial.write(reinterpret_cast<const uint8_t *>(frame), strlen(frame));
 }
 
-static void i2cRead(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8_t *data) {
-  Wire.beginTransmission(devAddr);
-  Wire.write(regAddr);
-  Wire.endTransmission(false);
-
-  const uint8_t received = static_cast<uint8_t>(Wire.requestFrom(devAddr, length));
-  uint8_t i = 0;
-  for (; i < received && Wire.available(); i++) {
-    data[i] = static_cast<uint8_t>(Wire.read());
+static bool Parse_Four_Int32(const char *text, int32_t out[4]) {
+  if (text == nullptr || out == nullptr) {
+    return false;
   }
-  for (; i < length; i++) {
-    data[i] = 0;
+
+  char *endPtr = nullptr;
+  for (uint8_t i = 0; i < 4; i++) {
+    out[i] = strtol(text, &endPtr, 10);
+    if (endPtr == text) {
+      return false;
+    }
+    text = endPtr;
+    if (i < 3) {
+      if (*text != ',') {
+        return false;
+      }
+      text++;
+      while (*text == ' ') {
+        text++;
+      }
+    }
+  }
+  return *text == '\0';
+}
+
+static bool Parse_Four_Float(const char *text, float out[4]) {
+  if (text == nullptr || out == nullptr) {
+    return false;
+  }
+
+  char *endPtr = nullptr;
+  for (uint8_t i = 0; i < 4; i++) {
+    out[i] = strtof(text, &endPtr);
+    if (endPtr == text) {
+      return false;
+    }
+    text = endPtr;
+    if (i < 3) {
+      if (*text != ',') {
+        return false;
+      }
+      text++;
+      while (*text == ' ') {
+        text++;
+      }
+    }
+  }
+  return *text == '\0';
+}
+
+static void Handle_Motor_Frame(const char *frame) {
+  if (frame == nullptr) {
+    return;
+  }
+
+  if (strncmp(frame, "MAll:", 5) == 0) {
+    int32_t values[4] = {0, 0, 0, 0};
+    if (Parse_Four_Int32(frame + 5, values)) {
+      memcpy(Encoder_Now, values, sizeof(Encoder_Now));
+    }
+  } else if (strncmp(frame, "MTEP:", 5) == 0) {
+    int32_t values[4] = {0, 0, 0, 0};
+    if (Parse_Four_Int32(frame + 5, values)) {
+      memcpy(Encoder_Offset, values, sizeof(Encoder_Offset));
+    }
+  } else if (strncmp(frame, "MSPD:", 5) == 0) {
+    float values[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (Parse_Four_Float(frame + 5, values)) {
+      memcpy(Motor_Speed_Now, values, sizeof(Motor_Speed_Now));
+    }
   }
 }
 
-static void float_to_bytes(float f, uint8_t *bytes) { memcpy(bytes, &f, sizeof(float)); }
+void Motor_UART_Poll(void) {
+  while (MotorSerial.available() > 0) {
+    const char ch = static_cast<char>(MotorSerial.read());
+    if (ch == '$') {
+      rxActive = true;
+      rxLen = 0;
+      memset(rxFrame, 0, sizeof(rxFrame));
+    } else if (rxActive && ch == '#') {
+      rxFrame[rxLen] = '\0';
+      rxActive = false;
+      Handle_Motor_Frame(rxFrame);
+      rxLen = 0;
+    } else if (rxActive) {
+      if (rxLen < sizeof(rxFrame) - 1) {
+        rxFrame[rxLen++] = ch;
+      } else {
+        rxActive = false;
+        rxLen = 0;
+      }
+    }
+  }
+}
 
 void Set_Motor_I2C_Addr(uint8_t addr) { Motor_model_ADDR = addr; }
 
 void IIC_Motor_Init(void) {
-#if defined(PB8) && defined(PB9)
-  Wire.setSCL(PB8);  // D15
-  Wire.setSDA(PB9);  // D14
-#endif
-  Wire.begin();
-  Wire.setClock(100000);
+  MotorSerial.begin(MOTOR_UART_BAUD);
+  delay(20);
+  Send_Motor_Frame("$upload:0,0,0#");
 }
 
 void Set_motor_type(uint8_t data) {
-  // Use 1 byte to avoid stack over-read.
-  i2cWrite(Motor_model_ADDR, MOTOR_TYPE_REG, 1, &data);
+  char frame[24];
+  snprintf(frame, sizeof(frame), "$mtype:%u#", static_cast<unsigned int>(data));
+  Send_Motor_Frame(frame);
 }
 
 void Set_motor_deadzone(uint16_t data) {
-  uint8_t buf_tempzone[2] = {
-      static_cast<uint8_t>((data >> 8) & 0xFF),
-      static_cast<uint8_t>(data & 0xFF)};
-  i2cWrite(Motor_model_ADDR, MOTOR_DeadZONE_REG, 2, buf_tempzone);
+  char frame[28];
+  snprintf(frame, sizeof(frame), "$deadzone:%u#", static_cast<unsigned int>(data));
+  Send_Motor_Frame(frame);
 }
 
 void Set_Pluse_line(uint16_t data) {
-  uint8_t buf_templine[2] = {
-      static_cast<uint8_t>((data >> 8) & 0xFF),
-      static_cast<uint8_t>(data & 0xFF)};
-  i2cWrite(Motor_model_ADDR, MOTOR_PluseLine_REG, 2, buf_templine);
+  char frame[24];
+  snprintf(frame, sizeof(frame), "$mline:%u#", static_cast<unsigned int>(data));
+  Send_Motor_Frame(frame);
 }
 
 void Set_Pluse_Phase(uint16_t data) {
-  uint8_t buf_tempPhase[2] = {
-      static_cast<uint8_t>((data >> 8) & 0xFF),
-      static_cast<uint8_t>(data & 0xFF)};
-  i2cWrite(Motor_model_ADDR, MOTOR_PlusePhase_REG, 2, buf_tempPhase);
+  char frame[24];
+  snprintf(frame, sizeof(frame), "$mphase:%u#", static_cast<unsigned int>(data));
+  Send_Motor_Frame(frame);
 }
 
 void Set_Wheel_dis(float data) {
-  uint8_t bytes[4];
-  float_to_bytes(data, bytes);
-  i2cWrite(Motor_model_ADDR, WHEEL_DIA_REG, 4, bytes);
+  char value[12];
+  char frame[28];
+  dtostrf(data, 0, 3, value);
+  snprintf(frame, sizeof(frame), "$wdiameter:%s#", value);
+  Send_Motor_Frame(frame);
 }
 
 void control_speed(int16_t m1, int16_t m2, int16_t m3, int16_t m4) {
-  uint8_t speed[8] = {
-      static_cast<uint8_t>((m1 >> 8) & 0xFF), static_cast<uint8_t>(m1 & 0xFF),
-      static_cast<uint8_t>((m2 >> 8) & 0xFF), static_cast<uint8_t>(m2 & 0xFF),
-      static_cast<uint8_t>((m3 >> 8) & 0xFF), static_cast<uint8_t>(m3 & 0xFF),
-      static_cast<uint8_t>((m4 >> 8) & 0xFF), static_cast<uint8_t>(m4 & 0xFF)};
-  i2cWrite(Motor_model_ADDR, SPEED_Control_REG, 8, speed);
+  char frame[48];
+  Motor_UART_Poll();
+  snprintf(frame, sizeof(frame), "$spd:%d,%d,%d,%d#", m1, m2, m3, m4);
+  Send_Motor_Frame(frame);
 }
 
 void control_pwm(int16_t m1, int16_t m2, int16_t m3, int16_t m4) {
-  uint8_t pwm[8] = {
-      static_cast<uint8_t>((m1 >> 8) & 0xFF), static_cast<uint8_t>(m1 & 0xFF),
-      static_cast<uint8_t>((m2 >> 8) & 0xFF), static_cast<uint8_t>(m2 & 0xFF),
-      static_cast<uint8_t>((m3 >> 8) & 0xFF), static_cast<uint8_t>(m3 & 0xFF),
-      static_cast<uint8_t>((m4 >> 8) & 0xFF), static_cast<uint8_t>(m4 & 0xFF)};
-  i2cWrite(Motor_model_ADDR, PWM_Control_REG, 8, pwm);
+  char frame[48];
+  Motor_UART_Poll();
+  snprintf(frame, sizeof(frame), "$pwm:%d,%d,%d,%d#", m1, m2, m3, m4);
+  Send_Motor_Frame(frame);
 }
 
 void Read_10_Enconder(void) {
-  uint8_t buf[2];
-
-  i2cRead(Motor_model_ADDR, READ_TEN_M1Enconer_REG, 2, buf);
-  Encoder_Offset[0] = static_cast<int16_t>((buf[0] << 8) | buf[1]);
-
-  i2cRead(Motor_model_ADDR, READ_TEN_M2Enconer_REG, 2, buf);
-  Encoder_Offset[1] = static_cast<int16_t>((buf[0] << 8) | buf[1]);
-
-  i2cRead(Motor_model_ADDR, READ_TEN_M3Enconer_REG, 2, buf);
-  Encoder_Offset[2] = static_cast<int16_t>((buf[0] << 8) | buf[1]);
-
-  i2cRead(Motor_model_ADDR, READ_TEN_M4Enconer_REG, 2, buf);
-  Encoder_Offset[3] = static_cast<int16_t>((buf[0] << 8) | buf[1]);
+  Send_Motor_Frame("$upload:0,1,0#");
+  const uint32_t deadline = millis() + 20;
+  while (millis() < deadline) {
+    Motor_UART_Poll();
+  }
+  Send_Motor_Frame("$upload:0,0,0#");
 }
 
 void Read_ALL_Enconder(void) {
-  uint8_t high[2];
-  uint8_t low[2];
-
-  i2cRead(Motor_model_ADDR, READ_ALLHigh_M1_REG, 2, high);
-  i2cRead(Motor_model_ADDR, READ_ALLLOW_M1_REG, 2, low);
-  Encoder_Now[0] = (static_cast<int32_t>(high[0]) << 24) |
-                   (static_cast<int32_t>(high[1]) << 16) |
-                   (static_cast<int32_t>(low[0]) << 8) |
-                   static_cast<int32_t>(low[1]);
-
-  i2cRead(Motor_model_ADDR, READ_ALLHigh_M2_REG, 2, high);
-  i2cRead(Motor_model_ADDR, READ_ALLLOW_M2_REG, 2, low);
-  Encoder_Now[1] = (static_cast<int32_t>(high[0]) << 24) |
-                   (static_cast<int32_t>(high[1]) << 16) |
-                   (static_cast<int32_t>(low[0]) << 8) |
-                   static_cast<int32_t>(low[1]);
-
-  i2cRead(Motor_model_ADDR, READ_ALLHigh_M3_REG, 2, high);
-  i2cRead(Motor_model_ADDR, READ_ALLLOW_M3_REG, 2, low);
-  Encoder_Now[2] = (static_cast<int32_t>(high[0]) << 24) |
-                   (static_cast<int32_t>(high[1]) << 16) |
-                   (static_cast<int32_t>(low[0]) << 8) |
-                   static_cast<int32_t>(low[1]);
-
-  i2cRead(Motor_model_ADDR, READ_ALLHigh_M4_REG, 2, high);
-  i2cRead(Motor_model_ADDR, READ_ALLLOW_M4_REG, 2, low);
-  Encoder_Now[3] = (static_cast<int32_t>(high[0]) << 24) |
-                   (static_cast<int32_t>(high[1]) << 16) |
-                   (static_cast<int32_t>(low[0]) << 8) |
-                   static_cast<int32_t>(low[1]);
+  Send_Motor_Frame("$upload:1,0,0#");
+  const uint32_t deadline = millis() + 20;
+  while (millis() < deadline) {
+    Motor_UART_Poll();
+  }
+  Send_Motor_Frame("$upload:0,0,0#");
 }

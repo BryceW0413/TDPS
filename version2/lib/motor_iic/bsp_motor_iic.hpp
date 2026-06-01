@@ -2,9 +2,13 @@
 #define BSP_MOTOR_IIC_HPP
 
 #include <Arduino.h>
-#include <Wire.h>
 
 extern uint8_t Motor_model_ADDR;
+extern HardwareSerial MotorSerial;
+
+constexpr uint32_t MOTOR_UART_RX_PIN = PA12;
+constexpr uint32_t MOTOR_UART_TX_PIN = PA11;
+constexpr unsigned long MOTOR_UART_BAUD = 115200;
 
 typedef enum Motor_IIC_ADDR_ {
   // Write Reg
@@ -36,8 +40,10 @@ typedef enum Motor_IIC_ADDR_ {
 
 extern int32_t Encoder_Offset[4];
 extern int32_t Encoder_Now[4];
+extern float Motor_Speed_Now[4];
 
 void IIC_Motor_Init(void);
+void Motor_UART_Poll(void);
 void control_speed(int16_t m1, int16_t m2, int16_t m3, int16_t m4);
 void control_pwm(int16_t m1, int16_t m2, int16_t m3, int16_t m4);
 void Set_motor_type(uint8_t data);

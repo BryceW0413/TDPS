@@ -7,8 +7,12 @@ bool I2C_Ping(uint8_t addr) {
   return (Wire.endTransmission() == 0);
 }
 
-void Print_I2C_Scan_Result() {
+void Print_I2C_Scan_Result(bool forceScan = false) {
   if (!(ENABLE_DEBUG_PRINT || ENABLE_I2C_SCAN_SERIAL_DEBUG)) {
+    return;
+  }
+  if (!forceScan && !ENABLE_STARTUP_I2C_FULL_SCAN) {
+    Serial.println("I2C full scan skipped at startup. Send 'i' in serial monitor to scan manually.");
     return;
   }
   uint8_t found = 0;
@@ -32,14 +36,18 @@ void Print_I2C_Ping_Status() {
     return;
   }
 
-  const bool motorI2CAckNow = I2C_Ping(Motor_model_ADDR);
-  Serial.print("Motor I2C ping 0x");
-  if (Motor_model_ADDR < 0x10) {
-    Serial.print('0');
+  if (MOTOR_CHASSIS_USE_UART) {
+    Serial.println("Motor I2C ping: SKIP (chassis UART)");
+  } else {
+    const bool motorI2CAckNow = I2C_Ping(Motor_model_ADDR);
+    Serial.print("Motor I2C ping 0x");
+    if (Motor_model_ADDR < 0x10) {
+      Serial.print('0');
+    }
+    Serial.print(Motor_model_ADDR, HEX);
+    Serial.print(": ");
+    Serial.println(motorI2CAckNow ? "OK" : "FAIL");
   }
-  Serial.print(Motor_model_ADDR, HEX);
-  Serial.print(": ");
-  Serial.println(motorI2CAckNow ? "OK" : "FAIL");
 
   if (IR_INPUT_MODE == 0) {
     const bool irI2CAckNow = I2C_Ping(IR_I2C_ADDR);

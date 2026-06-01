@@ -29,9 +29,12 @@ This project runs a line-following car with:
 - LoRa UART:
   - `PA1(A1 RX) <- LoRa TX`
   - `PA0(A0 TX) -> LoRa RX`
+- Motor UART:
+  - `PA12(RX) <- Motor board TX`
+  - `PA11(TX) -> Motor board RX`
 - I2C bus:
   - `PB9(D14 SDA)`, `PB8(D15 SCL)`
-  - Motor board + IR + DS3231 + SSD1306 share the same bus
+  - IR + DS3231 + SSD1306 share the same bus; motor board is now moved to UART
 - Ultrasonic:
   - Left: `TRIG=PB3(D3)`, `ECHO=PB5(D4)`
   - Up: `TRIG=PB4(D5)`, `ECHO=PB10(D6)`

@@ -15,7 +15,7 @@ void Debug_LineReport(const char *state,
                       bool holdActive,
                       int16_t vzCmd,
                       uint8_t lineMode) {
-  if (!(ENABLE_DEBUG_PRINT || ENABLE_LINE_TRACK_SERIAL_DEBUG)) {
+  if (!ENABLE_LINE_TRACK_SERIAL_DEBUG) {
     return;
   }
 
@@ -223,8 +223,9 @@ void LineWalking() {
     if (gLastVz == 0) {
       gLastVz = vzSearch;
     }
-    speedCmd = 0;
-    turnCmd = gLastVz;
+    speedCmd = LOST_SPEED;
+    turnCmd = static_cast<int16_t>(constrain(gLastVz, -LOST_TURN_CMD_CAP, LOST_TURN_CMD_CAP));
+    turnCmd = Limit_Turn_For_Forward_Motion(speedCmd, turnCmd, LOST_MIN_INNER_WHEEL_CMD);
     Navigator_Poll_Obstacle_Decision(now);
     Apply_Navigator_Override(now, &speedCmd, &turnCmd, &lineMode);
     pid_output_IRR = turnCmd;
@@ -240,17 +241,12 @@ void LineWalking() {
 
   if (holdActive) {
     turnCmd = static_cast<int16_t>((rightCount - leftCount) * VZ_PER_ERR);
-    if (turnCmd > 2000) {
-      turnCmd = 2000;
-    }
-    if (turnCmd < -1500) {
-      turnCmd = -1500;
-    }
+    turnCmd = static_cast<int16_t>(constrain(turnCmd, -CURVE_TURN_CMD_MIN, CURVE_TURN_CMD_MIN));
     if (gLineMode == MODE_LEFT && turnCmd > vzTurn) {
-      turnCmd = vzTurn;
+      turnCmd = static_cast<int16_t>(constrain(vzTurn, -CURVE_TURN_CMD_MIN, CURVE_TURN_CMD_MIN));
     }
     if (gLineMode == MODE_RIGHT && turnCmd < vzTurn) {
-      turnCmd = vzTurn;
+      turnCmd = static_cast<int16_t>(constrain(vzTurn, -CURVE_TURN_CMD_MIN, CURVE_TURN_CMD_MIN));
     }
     PID_IR_Prime(static_cast<float>(turnCmd) / static_cast<float>(VZ_PER_ERR));
   } else {
@@ -290,9 +286,31 @@ void LineWalking() {
     if (centerCoreOn && absErrX100 <= 120) {
       turnCmd = static_cast<int16_t>((turnCmd * 3) / 5);
     }
+
+    const int16_t slewStep =
+        (absErrX100 >= SPEED_DROP_HIGH_ERR_X100) ? TRACK_TURN_SLEW_STEP_FAST
+                                                 : TRACK_TURN_SLEW_STEP;
+    const bool zeroCrossBrake = absErrX100 <= ZERO_CROSS_DAMP_ERR_X100;
+    turnCmd = Limit_Track_Turn_Slew(turnCmd, slewStep, zeroCrossBrake);
+    if (zeroCrossBrake) {
+      turnCmd = static_cast<int16_t>(constrain(turnCmd, -ZERO_CROSS_TURN_CAP, ZERO_CROSS_TURN_CAP));
+    }
   }
 
   gLastVz = turnCmd;
+
+  int16_t speedDrop = Map_Error_To_Speed_Drop(absErrX100);
+  if (centerCoreOn && absErrX100 <= CENTER_FINE_ERR_X100) {
+    speedDrop = static_cast<int16_t>(min(static_cast<int>(speedDrop), CENTER_FINE_SPEED_DROP_MAX));
+  }
+  speedCmd = static_cast<int16_t>(max(static_cast<int>(CORNER_SPEED),
+                                      static_cast<int>(IRR_SPEED - speedDrop)));
+  if (absErrX100 >= CURVE_SLOW_ERR_X100) {
+    speedCmd = static_cast<int16_t>(min(static_cast<int>(speedCmd), CURVE_SPEED_CAP));
+  }
+  speedCmd = Limit_Speed_Command_Slew(speedCmd, SPEED_CMD_ACCEL_STEP, SPEED_CMD_DECEL_STEP);
+  turnCmd = Limit_Turn_For_Forward_Motion(
+      speedCmd, turnCmd, Resolve_Track_Min_Inner_Wheel_Cmd(lineMode, absErrX100));
 
   Navigator_Poll_Obstacle_Decision(now);
   Apply_Navigator_Override(now, &speedCmd, &turnCmd, &lineMode);

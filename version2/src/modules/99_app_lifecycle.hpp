@@ -11,7 +11,8 @@ void setup() {
 #endif
 
   if (ENABLE_DEBUG_PRINT || ENABLE_OPENMV_SERIAL_ECHO || ENABLE_LINE_TRACK_SERIAL_DEBUG ||
-      ENABLE_I2C_SCAN_SERIAL_DEBUG || ENABLE_ULTRASONIC_SERIAL_DEBUG) {
+      ENABLE_IR_STATUS_SERIAL_DEBUG || ENABLE_I2C_SCAN_SERIAL_DEBUG ||
+      ENABLE_ULTRASONIC_SERIAL_DEBUG) {
     Serial.begin(DEBUG_SERIAL_BAUD);
     delay(200);
   }
@@ -38,12 +39,20 @@ void setup() {
   digitalWrite(US_UP_TRIG_PIN, LOW);
 
   IIC_Motor_Init();
+#if defined(PB8) && defined(PB9)
+  Wire.setSCL(PB8);  // D15
+  Wire.setSDA(PB9);  // D14
+#endif
+  Wire.begin();
   Wire.setClock(I2C_BUS_CLOCK_HZ);
   Print_I2C_Scan_Result();
   Print_I2C_Ping_Status();
 
-  bool motorI2CAck = I2C_Ping(Motor_model_ADDR);
-  if (!motorI2CAck) {
+  bool motorI2CAck = false;
+  if (!MOTOR_CHASSIS_USE_UART) {
+    motorI2CAck = I2C_Ping(Motor_model_ADDR);
+  }
+  if (!MOTOR_CHASSIS_USE_UART && !motorI2CAck) {
     const uint8_t motorAddrCandidates[] = {0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
                                            0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F};
     for (uint8_t i = 0; i < sizeof(motorAddrCandidates); i++) {
@@ -63,15 +72,21 @@ void setup() {
   }
 
   if (ENABLE_DEBUG_PRINT || ENABLE_I2C_SCAN_SERIAL_DEBUG) {
-    Serial.print("Motor I2C ping 0x");
-    if (Motor_model_ADDR < 0x10) {
-      Serial.print('0');
-    }
-    Serial.print(Motor_model_ADDR, HEX);
-    Serial.print(": ");
-    Serial.println(motorI2CAck ? "OK" : "FAIL");
-    if (!motorI2CAck) {
-      Serial.println("Motor board not found on I2C bus. Check motor board power and SDA/SCL wiring.");
+    if (MOTOR_CHASSIS_USE_UART) {
+      Serial.print("Motor UART RX/TX: PA12/PA11, baud=");
+      Serial.println(MOTOR_UART_BAUD);
+      Serial.println("Motor I2C ping skipped (chassis is using UART).");
+    } else {
+      Serial.print("Motor I2C ping 0x");
+      if (Motor_model_ADDR < 0x10) {
+        Serial.print('0');
+      }
+      Serial.print(Motor_model_ADDR, HEX);
+      Serial.print(": ");
+      Serial.println(motorI2CAck ? "OK" : "FAIL");
+      if (!motorI2CAck) {
+        Serial.println("Motor board not found on I2C bus. Check motor board power and SDA/SCL wiring.");
+      }
     }
   }
   if (IR_INPUT_MODE == 0 && ENABLE_DEBUG_PRINT) {
@@ -184,6 +199,14 @@ void setup() {
     Serial.println(IR_BIT_INVERT ? "ON" : "OFF");
     Serial.print("Debug print every(ms): ");
     Serial.println(LINE_DEBUG_PRINT_MS);
+    Serial.print("IR status debug: ");
+    Serial.print(ENABLE_IR_STATUS_SERIAL_DEBUG ? "ON every " : "OFF");
+    if (ENABLE_IR_STATUS_SERIAL_DEBUG) {
+      Serial.print(IR_STATUS_PRINT_MS);
+      Serial.println("ms");
+    } else {
+      Serial.println();
+    }
     Serial.print("Line polarity (0=black): ");
     Serial.println(IR_LINE_IS_ZERO ? "YES" : "NO");
     Serial.print("Line mode start: ");
@@ -275,6 +298,8 @@ void loop() {
   Poll_RTC(now);
   Poll_Arch_LoRa(now);
   Poll_LoRa_Burst(now);
+  Motor_UART_Poll();
+  Print_IR_Status_Debug(now);
   Debug_Report_Ultrasonic(now);
   Update_Comm_Status_LED(now);
 
@@ -283,7 +308,7 @@ void loop() {
     gLastTrackMode = TRACK_MODE_WAIT_IR;
     Display_Set_Line_Hud_State("WAIT");
     Display_Render(now);
-    if (ENABLE_DEBUG_PRINT || ENABLE_LINE_TRACK_SERIAL_DEBUG) {
+    if (ENABLE_IR_STATUS_SERIAL_DEBUG || ENABLE_LINE_TRACK_SERIAL_DEBUG) {
       static uint32_t lastWaitMs = 0;
       if (now - lastWaitMs > 500) {
         lastWaitMs = now;
@@ -308,7 +333,7 @@ void loop() {
   }
 
   if (now - lastIrDataMs > IR_DATA_TIMEOUT_MS) {
-    if (ENABLE_DEBUG_PRINT || ENABLE_LINE_TRACK_SERIAL_DEBUG) {
+    if (ENABLE_IR_STATUS_SERIAL_DEBUG || ENABLE_LINE_TRACK_SERIAL_DEBUG) {
       static uint32_t lastWarnMs = 0;
       if (now - lastWarnMs > 500) {
         lastWarnMs = now;

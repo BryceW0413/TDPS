@@ -14,7 +14,7 @@ pio device monitor -b 115200
 
 - `src/main.ino`: main firmware index
 - `src/modules/`: main firmware split by function area
-- `lib/motor_iic/`: reusable I2C motor driver
+- `lib/motor_iic/`: motor board driver API; current version sends chassis commands over UART
 - `firmware/openmv/main.py`: OpenMV camera script
 - `tools/motor_driver_test/motor_driver_test.cpp`: motor-only test source kept in this folder
 - `docs/`: structure notes and original README
@@ -40,7 +40,7 @@ pio device monitor -b 115200
 
 ```text
 setup()
-  -> initialize serial, I2C, motor board, IR, OpenMV, LoRa, ultrasonic pins
+  -> initialize debug serial, motor UART, I2C, IR, OpenMV, LoRa, ultrasonic pins
 
 loop()
   -> Vision_Poll()
@@ -50,7 +50,13 @@ loop()
   -> LineWalking()
   -> Poll_Arch_LoRa()
   -> Poll_LoRa_Burst()
+  -> Motor_UART_Poll()
   -> Display_Render()
   -> Update_Comm_Status_LED()
 ```
 
+## Pin Notes
+
+- Debug UART stays on `Serial` for USB/ST-LINK monitor output.
+- Chassis motor UART uses `PA12` as RX and `PA11` as TX.
+- IR remains on the I2C bus by default, so chassis traffic no longer shares the IR I2C bus.

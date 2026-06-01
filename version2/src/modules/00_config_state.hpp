@@ -27,7 +27,9 @@ constexpr int MIN_ABS_WHEEL_CMD = 0;  // set 450~700 if motor cannot start at lo
 constexpr bool ENABLE_MOTOR_BRINGUP_TEST = false;
 constexpr int16_t MOTOR_BRINGUP_TEST_CMD = 180;
 constexpr uint16_t MOTOR_BRINGUP_TEST_MS = 180;
-constexpr uint16_t MOTOR_I2C_SEND_INTERVAL_MS = 35;  // reduce shared I2C bus pressure from frequent motor writes
+constexpr bool MOTOR_CHASSIS_USE_UART = true;
+constexpr uint16_t MOTOR_CMD_SEND_INTERVAL_MS = 40;  // throttle chassis commands so the motor board is not flooded
+constexpr uint16_t MOTOR_I2C_SEND_INTERVAL_MS = MOTOR_CMD_SEND_INTERVAL_MS;  // legacy name kept for old call sites
 constexpr bool ENABLE_STARTUP_SOFT_SPEED = false;  // [TUNE-BASE-2]
 constexpr uint16_t STARTUP_SOFT_MS = 1000;        // [TUNE-BASE-3]
 constexpr int STARTUP_SOFT_SPEED = 50;            // [TUNE-BASE-4]
@@ -52,15 +54,19 @@ constexpr unsigned long IR_UART_BAUD = 115200;
 // 0: raw byte bitmask, 1: ASCII "01010101", 2: auto detect
 constexpr uint8_t IR_UART_DECODE_MODE = 0;
 constexpr bool IR_BIT_INVERT = false;
-constexpr uint32_t IR_DATA_TIMEOUT_MS = 300;
+constexpr uint32_t IR_DATA_TIMEOUT_MS = 800;
 constexpr uint8_t IR_I2C_READ_RETRIES = 2;
+constexpr bool IR_I2C_USE_REPEATED_START = false;
 constexpr uint32_t I2C_BUS_CLOCK_HZ = 100000;  // match the stable standalone IR test sketch
-constexpr uint16_t IR_I2C_POLL_INTERVAL_MS = 20;  // ease bus load while keeping line-follow update usable
+constexpr uint16_t IR_I2C_POLL_INTERVAL_MS = 15;  // keep IR fresher now that chassis traffic is off the I2C bus
 
 constexpr bool ENABLE_DEBUG_PRINT = true;  // keep OpenMV/LoRa runtime UARTs, mute USB debug logs
 constexpr bool ENABLE_OPENMV_SERIAL_ECHO = false;  // echo only OpenMV->MCU frames to USB serial
 constexpr bool ENABLE_LINE_TRACK_SERIAL_DEBUG = false;  // keep 8-channel line-tracking runtime logs
+constexpr bool ENABLE_IR_STATUS_SERIAL_DEBUG = true;  // print lightweight IR raw/ok/fail status
+constexpr uint16_t IR_STATUS_PRINT_MS = 200;
 constexpr bool ENABLE_I2C_SCAN_SERIAL_DEBUG = true;  // print I2C device scan/address info on USB serial
+constexpr bool ENABLE_STARTUP_I2C_FULL_SCAN = false;  // full scan can stall startup if SDA/SCL is held low
 constexpr bool ENABLE_ULTRASONIC_SERIAL_DEBUG = false;  // print ultrasonic distance info on USB serial
 constexpr bool ENABLE_IR_FRAME_DEBUG_PRINT = false;
 constexpr bool ENABLE_MOTOR_OUTPUT = true;
@@ -70,6 +76,11 @@ constexpr bool ENABLE_OLED_DISPLAY = false;
 constexpr uint32_t COMM_LED_BLINK_MS = 250;
 constexpr bool ENABLE_ENCODER_DEBUG = false;
 constexpr uint8_t ENCODER_DEBUG_MODE = 2;  // 1: total  2: 10ms offset
+
+// Chassis motor board over UART:
+//   PA12 = RX  (connect to motor board TX)
+//   PA11 = TX  (connect to motor board RX)
+// This keeps Serial reserved for USB/ST-LINK debug logs.
 
 // ------------------------------------------------------------
 // [TUNE GROUP V2] OpenMV node-navigation + LoRa + obstacle logic
@@ -217,6 +228,7 @@ constexpr float LOST_HOLD_TURN_SCALE = 0.2f;   // [TUNE-B-8] keep only a small p
 constexpr int LOST_HOLD_TURN_CAP = 65;          // [TUNE-B-9] clamp lost-hold steering to a gentle correction
 constexpr int LOST_HOLD_MIN_INNER_WHEEL_CMD = 14;  // [TUNE-B-10] keep the inner wheel rolling forward during lost-hold
 constexpr int LOST_MIN_INNER_WHEEL_CMD = 12;       // [TUNE-B-11] keep the inner wheel rolling forward during active lost recovery
+constexpr int LOST_TURN_CMD_CAP = 360;             // [TUNE-B-12] cap stale last-turn recovery to avoid death wobble
 
 constexpr uint8_t IR_NUM = 8;
 uint8_t IR_Data_number[IR_NUM] = {0, 0, 0, 0, 0, 0, 0, 0};

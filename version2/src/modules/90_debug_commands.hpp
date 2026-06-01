@@ -18,7 +18,7 @@ void Poll_Debug_Command() {
       }
     } else if (c == 'I' || c == 'i') {
       Serial.println("Manual I2C scan requested.");
-      Print_I2C_Scan_Result();
+      Print_I2C_Scan_Result(true);
       Print_I2C_Ping_Status();
     }
   }

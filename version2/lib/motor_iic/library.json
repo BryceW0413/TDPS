@@ -1,8 +1,7 @@
 {
   "name": "motor_iic",
   "version": "2.0.0",
-  "description": "I2C motor board driver used by the TDPS version 2 car firmware.",
+  "description": "Motor board driver API used by the TDPS version 2 car firmware; current transport is UART.",
   "frameworks": "arduino",
   "platforms": "ststm32"
 }
-

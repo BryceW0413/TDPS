@@ -26,7 +26,7 @@ The module files are included in the original dependency order so direct functio
 
 ## Driver Module
 
-`lib/motor_iic/` is the reusable I2C motor board driver.
+`lib/motor_iic/` keeps the original motor driver function names, but the current implementation sends chassis commands over UART. The active chassis pins are `PA12` RX and `PA11` TX, while USB/ST-LINK `Serial` remains the debug UART.
 
 ## Auxiliary Firmware
 
@@ -35,4 +35,3 @@ The module files are included in the original dependency order so direct functio
 ## Legacy Copies
 
 `legacy/original_codes/` keeps the original Arduino IDE layout and the extra test/reference sketches for comparison.
-

@@ -16,7 +16,8 @@ bool IRI2C_ReadByte(uint8_t regAddr, uint8_t *outValue) {
   for (uint8_t attempt = 0; attempt < IR_I2C_READ_RETRIES; attempt++) {
     Wire.beginTransmission(IR_I2C_ADDR);
     Wire.write(regAddr);
-    const uint8_t txStatus = static_cast<uint8_t>(Wire.endTransmission(false));
+    const uint8_t txStatus =
+        static_cast<uint8_t>(Wire.endTransmission(!IR_I2C_USE_REPEATED_START));
     if (txStatus == 0) {
       const uint8_t received =
           static_cast<uint8_t>(Wire.requestFrom(static_cast<int>(IR_I2C_ADDR), 1));
@@ -26,15 +27,17 @@ bool IRI2C_ReadByte(uint8_t regAddr, uint8_t *outValue) {
       }
     }
 
-    // Fallback for modules that prefer a STOP between register select and read.
-    Wire.beginTransmission(IR_I2C_ADDR);
-    Wire.write(regAddr);
-    if (Wire.endTransmission(true) == 0) {
-      const uint8_t received =
-          static_cast<uint8_t>(Wire.requestFrom(static_cast<int>(IR_I2C_ADDR), 1));
-      if (received == 1 && Wire.available()) {
-        *outValue = static_cast<uint8_t>(Wire.read());
-        return true;
+    if (IR_I2C_USE_REPEATED_START) {
+      // Fallback for modules that prefer a STOP between register select and read.
+      Wire.beginTransmission(IR_I2C_ADDR);
+      Wire.write(regAddr);
+      if (Wire.endTransmission(true) == 0) {
+        const uint8_t received =
+            static_cast<uint8_t>(Wire.requestFrom(static_cast<int>(IR_I2C_ADDR), 1));
+        if (received == 1 && Wire.available()) {
+          *outValue = static_cast<uint8_t>(Wire.read());
+          return true;
+        }
       }
     }
 
@@ -70,6 +73,40 @@ bool Read_IR_I2C_Data() {
   }
   Apply_IR_Bits(raw);
   return true;
+}
+
+void Print_IR_Status_Debug(uint32_t nowMs) {
+  if (!ENABLE_IR_STATUS_SERIAL_DEBUG) {
+    return;
+  }
+
+  static uint32_t lastPrintMs = 0;
+  if ((nowMs - lastPrintMs) < IR_STATUS_PRINT_MS) {
+    return;
+  }
+  lastPrintMs = nowMs;
+
+  Serial.print("IR raw:0x");
+  if (lastIrRawByte < 0x10) {
+    Serial.print('0');
+  }
+  Serial.print(lastIrRawByte, HEX);
+  Serial.print(" bits:");
+  for (uint8_t i = 0; i < IR_NUM; i++) {
+    Serial.print(static_cast<int>(IR_Data_number[i]));
+  }
+  Serial.print(" ok/fail:");
+  if (IR_INPUT_MODE == 0) {
+    Serial.print(irI2cReadOkCount);
+    Serial.print("/");
+    Serial.print(irI2cReadFailCount);
+  } else {
+    Serial.print(irUartReadOkCount);
+    Serial.print("/");
+    Serial.print(irUartReadFailCount);
+  }
+  Serial.print(" age:");
+  Serial.println(hasValidIrData ? static_cast<unsigned long>(nowMs - lastIrDataMs) : 9999UL);
 }
 
 bool Parse_IR_D_Frame(const char *frame, uint8_t *outRaw) {
